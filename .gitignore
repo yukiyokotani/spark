@@ -1,4 +1,5 @@
 *.DS_Store
+.vscode/
 examples/assets
 examples/js/vendor
 examples/showcase/assets

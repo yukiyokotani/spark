@@ -8,6 +8,7 @@
   "files": {
     "ignoreUnknown": false,
     "ignore": [
+      ".vscode/",
       "dist/*",
       "examples/assets/",
       "examples/showcase/hello-gsplat",

@@ -7,6 +7,58 @@ import dts from "vite-plugin-dts";
 import glsl from "vite-plugin-glsl";
 
 /**
+ * Vite plugin to externalize the WASM binary as a separate file.
+ *
+ * Vite's library mode always inlines assets referenced via
+ * new URL(file, import.meta.url), even when assetsInlineLimit is 0.
+ *
+ * This plugin works around that by:
+ *   1. Using Rollup's emitFile() API to write spark.wasm to the output dir
+ *      (bypasses Vite's asset inlining pipeline entirely).
+ *   2. Rewriting the wasm-pack URL pattern in spark_internal_rs.js from
+ *        new URL('spark_internal_rs_bg.wasm', import.meta.url)
+ *      to the stable output name:
+ *        new URL('./spark.wasm', import.meta.url)
+ *      Since spark.wasm has no corresponding source file, Vite's renderChunk
+ *      URL scanner leaves the expression untouched for runtime resolution.
+ */
+function externalizeWasm(): Plugin {
+  const wasmSrcPath = path.resolve(
+    __dirname,
+    "rust/spark-internal-rs/pkg/spark_internal_rs_bg.wasm",
+  );
+  const wasmOutputName = "spark.wasm";
+
+  return {
+    name: "externalize-wasm",
+    apply: "build",
+    buildStart() {
+      const wasmBuffer = fs.readFileSync(wasmSrcPath);
+      this.emitFile({
+        type: "asset",
+        fileName: wasmOutputName,
+        source: new Uint8Array(wasmBuffer),
+      });
+    },
+    transform(code, id) {
+      if (!id.includes("spark_internal_rs")) return null;
+      const pattern =
+        /new URL\(\s*['"]spark_internal_rs_bg\.wasm['"]\s*,\s*import\.meta\.url\s*\)/g;
+      if (!pattern.test(code)) return null;
+      // Reset lastIndex after test()
+      pattern.lastIndex = 0;
+      const replacement = `/* @vite-ignore */ new URL('./${wasmOutputName}', import.meta.url)`;
+      const ms = new MagicString(code);
+      for (const match of code.matchAll(pattern)) {
+        if (match.index === undefined) continue;
+        ms.overwrite(match.index, match.index + match[0].length, replacement);
+      }
+      return { code: ms.toString(), map: ms.generateMap({ hires: true }) };
+    },
+  };
+}
+
+/**
  * Vite plugin to fix WASM data URL compatibility with webpack/Next.js.
  *
  * wasm-pack generates code like: new URL("data:...", import.meta.url)
@@ -65,6 +117,29 @@ if (!localAssetsDirectoryExist) {
 }
 
 export default defineConfig(({ mode }) => {
+  // Standalone worker build: emits dist/spark.worker.js + dist/spark.wasm
+  if (mode === "worker") {
+    return {
+      plugins: [glsl({ include: ["**/*.glsl"] }), externalizeWasm()],
+      build: {
+        lib: {
+          entry: path.resolve(__dirname, "src/worker.ts"),
+          formats: ["es"],
+          fileName: () => "spark.worker.js",
+        },
+        minify: false,
+        outDir: "dist",
+        emptyOutDir: false,
+        sourcemap: true,
+      },
+      // splatWorker.ts is pulled in transitively but never executed inside the
+      // worker; define the constant so the dead-code reference is valid JS.
+      define: {
+        __SPARK_WORKER_JS__: JSON.stringify("./spark.worker.js"),
+      },
+    };
+  }
+
   const isMinify = mode === "production";
   const isFirstPass = mode === "production";
 
@@ -78,7 +153,10 @@ export default defineConfig(({ mode }) => {
 
       dts({ outDir: "dist/types" }),
 
-      // Fix webpack/Next.js compatibility for WASM data URLs
+      externalizeWasm(),
+
+      // Fallback: strip import.meta.url from any remaining WASM data URLs
+      // (no-op when externalizeWasm succeeds, kept for safety)
       fixWasmDataUrl(),
       {
         name: "serve-node-modules-alias",
@@ -162,6 +240,7 @@ export default defineConfig(({ mode }) => {
 
     define: {
       sparkLocalAssets: localAssetsDirectoryExist,
+      __SPARK_WORKER_JS__: JSON.stringify("./spark.worker.js"),
     },
   };
 });

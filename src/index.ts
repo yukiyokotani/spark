@@ -123,3 +123,5 @@ export {
   type PortalPair,
   DISK_PORTAL_FRAGMENT_SHADER,
 } from "./SparkPortals";
+
+export { VRButton } from "./vrButton";

@@ -20153,6 +20153,125 @@ class SparkPortals {
     this.behindRenderer.dispose();
   }
 }
+const _VRButton = class _VRButton {
+  static createButton(renderer, sessionInit = {}) {
+    const navigatorXr = navigator.xr;
+    if (!navigatorXr) {
+      return null;
+    }
+    const xr = navigatorXr;
+    const button = document.createElement("button");
+    renderer.xr.enabled = true;
+    renderer.xr.setReferenceSpaceType("local");
+    function showEnterVR() {
+      let currentSession = null;
+      async function onSessionStarted(session) {
+        console.log("onSessionStarted");
+        session.addEventListener("end", onSessionEnded);
+        await renderer.xr.setSession(session);
+        button.textContent = "EXIT VR";
+        currentSession = session;
+      }
+      function onSessionEnded() {
+        console.log("onSessionEnded");
+        currentSession == null ? void 0 : currentSession.removeEventListener("end", onSessionEnded);
+        button.textContent = "ENTER VR";
+        currentSession = null;
+      }
+      button.style.display = "";
+      button.style.cursor = "pointer";
+      button.style.left = "calc(50% - 100px)";
+      button.style.width = "200px";
+      button.style.height = "100px";
+      button.textContent = "ENTER VR";
+      const sessionOptions = {
+        ...sessionInit,
+        optionalFeatures: [
+          // "local-floor",
+          // "bounded-floor",
+          // "layers",
+          ...sessionInit.optionalFeatures || []
+        ]
+      };
+      button.onmouseenter = () => {
+        button.style.opacity = "1.0";
+      };
+      button.onmouseleave = () => {
+        button.style.opacity = "0.5";
+      };
+      button.onclick = () => {
+        if (currentSession === null) {
+          console.log("requesting session");
+          xr.requestSession("immersive-vr", sessionOptions).then(
+            onSessionStarted
+          );
+        } else {
+          console.log("ending session");
+          currentSession.end();
+        }
+      };
+    }
+    function disableButton() {
+      button.style.display = "none";
+      button.style.cursor = "auto";
+      button.style.left = "calc(50% - 75px)";
+      button.style.width = "150px";
+      button.onmouseenter = null;
+      button.onmouseleave = null;
+      button.onclick = null;
+    }
+    function showWebXRNotFound() {
+      disableButton();
+      button.textContent = "VR NOT SUPPORTED";
+    }
+    function showVRNotAllowed(exception) {
+      disableButton();
+      console.warn(
+        "Exception when trying to call xr.isSessionSupported",
+        exception
+      );
+      button.textContent = "VR NOT ALLOWED";
+    }
+    function stylizeElement(element) {
+      element.style.position = "absolute";
+      element.style.bottom = "20px";
+      element.style.padding = "12px 6px";
+      element.style.border = "1px solid #fff";
+      element.style.borderRadius = "4px";
+      element.style.background = "rgba(0,0,0,0.1)";
+      element.style.color = "#fff";
+      element.style.font = "normal 13px sans-serif";
+      element.style.textAlign = "center";
+      element.style.opacity = "0.5";
+      element.style.outline = "none";
+      element.style.zIndex = "999";
+    }
+    button.id = "VRButton";
+    button.style.display = "none";
+    stylizeElement(button);
+    xr.isSessionSupported("immersive-vr").then((supported) => {
+      supported ? showEnterVR() : showWebXRNotFound();
+      if (supported && _VRButton.xrSessionIsGranted) {
+        button.click();
+      }
+    }).catch(showVRNotAllowed);
+    return button;
+  }
+  static registerSessionGrantedListener() {
+    const navigatorXr = navigator.xr;
+    if (!navigatorXr) {
+      return null;
+    }
+    const xr = navigatorXr;
+    if (/WebXRViewer\//i.test(navigator.userAgent)) return;
+    xr.addEventListener("sessiongranted", () => {
+      _VRButton.xrSessionIsGranted = true;
+    });
+  }
+};
+_VRButton.xrSessionIsGranted = false;
+let VRButton = _VRButton;
+VRButton.registerSessionGrantedListener();
 exports.DEFAULT_CONTROLLER_FAST_MULTIPLIER = DEFAULT_CONTROLLER_FAST_MULTIPLIER;
 exports.DEFAULT_CONTROLLER_GETFAST = DEFAULT_CONTROLLER_GETFAST;
 exports.DEFAULT_CONTROLLER_GETMOVE = DEFAULT_CONTROLLER_GETMOVE;
@@ -20213,6 +20332,7 @@ exports.SplatTransformer = SplatTransformer;
 exports.SpzReader = SpzReader;
 exports.SpzWriter = SpzWriter;
 exports.Uint8ToFloat = Uint8ToFloat;
+exports.VRButton = VRButton;
 exports.XrHand = XrHand;
 exports.XrHands = XrHands;
 exports.constructAxes = constructAxes;

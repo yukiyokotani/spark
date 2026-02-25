@@ -1,5 +1,7 @@
 import { getTransferable } from "./utils";
-import BundledWorker from "./worker?worker&inline";
+
+// Injected at build time by vite.config.ts define; points to the external worker file.
+declare const __SPARK_WORKER_JS__: string;
 
 type PromiseRecord = {
   resolve: (value: unknown) => void;
@@ -14,7 +16,14 @@ export class SplatWorker {
   static currentId = 0;
 
   constructor() {
-    this.worker = new BundledWorker();
+    // Build the URL before passing to Worker so Vite's worker-import-meta-url
+    // plugin does not try to bundle spark.worker.js as a new inline worker.
+    // @vite-ignore: spark.worker.js is emitted by a separate build pass.
+    const workerUrl = /* @vite-ignore */ new URL(
+      __SPARK_WORKER_JS__,
+      import.meta.url,
+    );
+    this.worker = new Worker(workerUrl, { type: "module" });
     this.worker.onmessage = (event) => this.onMessage(event);
   }
 
